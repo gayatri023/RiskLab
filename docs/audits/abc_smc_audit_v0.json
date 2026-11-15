@@ -1,0 +1,46 @@
+{
+  "saved_results": {
+    "clean": {
+      "agents": 10,
+      "agents_with_invalid_final_population": 0,
+      "invalid_particles": 0,
+      "particles": 400,
+      "worst_excess": 0.0
+    },
+    "noisy": {
+      "agents": 5,
+      "agents_with_invalid_final_population": 1,
+      "invalid_particles": 8,
+      "particles": 200,
+      "worst_excess": 0.0030627474545800726
+    }
+  },
+  "boundary_bias": {
+    "analytic": {
+      "mean": 0.8005831433531811,
+      "sd": 0.15055230962486665
+    },
+    "legacy_mean_over_seeds": 0.8022166616582909,
+    "legacy_mean_sd_over_seeds": 0.006121407543187969,
+    "legacy_posterior_sd": 0.1430702487177838,
+    "n_particles": 1500,
+    "populations": 8,
+    "min_epsilon": 0.04
+  },
+  "corner_4d": {
+    "legacy": [
+      0.7679,
+      0.7562,
+      0.7669,
+      0.7631
+    ],
+    "new": [
+      0.763,
+      0.7547,
+      0.77,
+      0.7632
+    ],
+    "analytic_marginal_mean_exact_posterior": 0.8005831433531811,
+    "mean_abs_difference_legacy_vs_new": 0.002427820699450467
+  }
+}

@@ -1,0 +1,6 @@
+cff-version: 1.2.0
+message: "If you use RiskLab, please cite it and the paper it is inspired by."
+title: "RiskLab: risk-sensitive Bayes-adaptive exploration"
+version: 0.1.0
+license: MIT
+type: software

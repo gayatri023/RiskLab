@@ -1,0 +1,158 @@
+"""Approximate Bayesian Computation - Sequential Monte Carlo (Toni et al., 2009).
+
+Settings follow the paper's description (Sec. 4.5.3): uniform priors, an *adaptive*
+acceptance threshold set to a low quantile (30%) of the previous population's distances,
+a Gaussian perturbation kernel whose bandwidth uses the Silverman rule of thumb,
+importance weights ``w_i ∝ prior(theta_i) / sum_j w_j K(theta_i | theta_j)``.
+
+The sampler is model-agnostic: it only needs ``simulate(theta, rng) -> statistics`` and a
+``distance``.  Correctness is checked on a conjugate Gaussian toy problem with a known
+posterior (``tests/test_abc_smc.py``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+@dataclass
+class Population:
+    theta: np.ndarray  # (N, d)
+    weights: np.ndarray  # (N,), normalised
+    distances: np.ndarray  # (N,)
+    epsilon: float
+    n_simulations: int  # simulations used to build this population
+
+    def mean(self) -> np.ndarray:
+        return self.weights @ self.theta
+
+    def cov(self) -> np.ndarray:
+        d = self.theta - self.mean()
+        return (d * self.weights[:, None]).T @ d
+
+    def resample(self, n: int, rng: np.random.Generator) -> np.ndarray:
+        idx = rng.choice(len(self.weights), size=n, p=self.weights)
+        return self.theta[idx]
+
+    def quantile(self, q: float, dim: int) -> float:
+        order = np.argsort(self.theta[:, dim])
+        cw = np.cumsum(self.weights[order])
+        return float(self.theta[order[np.searchsorted(cw, q)], dim])
+
+
+@dataclass
+class ABCResult:
+    populations: list[Population]
+    total_simulations: int
+    lower: np.ndarray
+    upper: np.ndarray
+    history: dict[str, list[float]] = field(default_factory=dict)
+
+    @property
+    def posterior(self) -> Population:
+        return self.populations[-1]
+
+
+def silverman_factor(n_eff: float, d: int) -> float:
+    """Silverman's rule-of-thumb bandwidth multiplier for ``d``-dimensional data."""
+    return (4.0 / (d + 2.0)) ** (1.0 / (d + 4.0)) * n_eff ** (-1.0 / (d + 4.0))
+
+
+def abc_smc(
+    simulate: Callable[[np.ndarray, np.random.Generator], np.ndarray],
+    observed: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    distance: Callable[[np.ndarray, np.ndarray], float],
+    *,
+    n_particles: int = 100,
+    n_populations: int = 6,
+    quantile: float = 0.3,
+    min_epsilon: float = 0.0,
+    max_sim_per_population: int | None = None,
+    seed: int | None = None,
+) -> ABCResult:
+    """Run ABC-SMC with a uniform prior on the box ``[lower, upper]``.
+
+    Population 0 is a plain prior sample (``epsilon = inf``).  Population ``t >= 1`` accepts
+    candidates with ``distance <= epsilon_t`` where ``epsilon_t`` is the ``quantile``
+    quantile of the previous population's distances.  ``max_sim_per_population`` stops a
+    population early (keeping the particles accepted so far plus the best rejects) if the
+    acceptance rate collapses, so runtime is bounded.
+    """
+    lower, upper = np.asarray(lower, float), np.asarray(upper, float)
+    if np.any(upper <= lower):
+        raise ValueError("upper must exceed lower in every dimension")
+    if not (0.0 < quantile < 1.0) or n_particles < 5 or n_populations < 1:
+        raise ValueError("invalid ABC-SMC settings")
+    d = lower.size
+    rng = np.random.default_rng(seed)
+    cap = max_sim_per_population or 200 * n_particles
+
+    # ---- population 0: prior sample
+    theta0 = rng.uniform(lower, upper, size=(n_particles, d))
+    dist0 = np.array([distance(simulate(t, rng), observed) for t in theta0])
+    pops = [Population(theta0, np.full(n_particles, 1.0 / n_particles), dist0, np.inf, n_particles)]
+    total = n_particles
+    hist = {"epsilon": [np.inf], "n_simulations": [float(n_particles)], "acceptance": [1.0]}
+
+    for _t in range(1, n_populations):
+        prev = pops[-1]
+        eps = max(float(np.quantile(prev.distances, quantile)), min_epsilon)
+        n_eff = 1.0 / np.sum(prev.weights**2)
+        cov = prev.cov() * silverman_factor(n_eff, d) ** 2
+        cov = cov + 1e-12 * np.eye(d) + np.diag((1e-6 * (upper - lower)) ** 2)
+        chol = np.linalg.cholesky(cov)
+        inv = np.linalg.inv(cov)
+        accepted_t, accepted_d = [], []
+        rejected_t, rejected_d = [], []
+        sims = 0
+        while len(accepted_t) < n_particles and sims < cap:
+            base = prev.theta[rng.choice(n_particles, p=prev.weights)]
+            cand = base + chol @ rng.standard_normal(d)
+            if np.any(cand < lower) or np.any(cand > upper):
+                continue
+            dist = distance(simulate(cand, rng), observed)
+            sims += 1
+            if dist <= eps:
+                accepted_t.append(cand)
+                accepted_d.append(dist)
+            else:
+                rejected_t.append(cand)
+                rejected_d.append(dist)
+        total += sims
+        if len(accepted_t) < n_particles:  # budget exhausted: top up with the closest rejects
+            order = np.argsort(rejected_d)[: n_particles - len(accepted_t)]
+            accepted_t += [rejected_t[i] for i in order]
+            accepted_d += [rejected_d[i] for i in order]
+        theta = np.array(accepted_t[:n_particles])
+        dists = np.array(accepted_d[:n_particles])
+        # importance weights: prior is uniform -> constant; denominator is the kernel mixture
+        diff = theta[:, None, :] - prev.theta[None, :, :]
+        mah = np.einsum("ijk,kl,ijl->ij", diff, inv, diff)
+        kern = np.exp(-0.5 * mah)
+        denom = kern @ prev.weights
+        w = 1.0 / np.maximum(denom, 1e-300)
+        w /= w.sum()
+        pops.append(Population(theta, w, dists, eps, sims))
+        hist["epsilon"].append(eps)
+        hist["n_simulations"].append(float(sims))
+        hist["acceptance"].append(min(1.0, n_particles / max(sims, 1)))
+
+    return ABCResult(pops, total, lower, upper, hist)
+
+
+def normalised_l1(scale: np.ndarray | None = None) -> Callable[[np.ndarray, np.ndarray], float]:
+    """Mean absolute difference between statistic vectors, optionally per-statistic scaled
+    (the paper's "normalised L1 distance")."""
+
+    def dist(x: np.ndarray, y: np.ndarray) -> float:
+        diff = np.abs(np.asarray(x, float) - np.asarray(y, float))
+        if scale is not None:
+            diff = diff / scale
+        return float(diff.mean())
+
+    return dist

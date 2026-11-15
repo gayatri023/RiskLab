@@ -1,0 +1,48 @@
+{
+  "experiment": "parameter_recovery",
+  "risklab_version": "0.1.0",
+  "seed": null,
+  "task_params": {
+    "max_duration": 4,
+    "min_duration": 2,
+    "omega_confident": 0.05,
+    "k_cautious": 0.78,
+    "travel_cost": 0.9,
+    "death_cost": 20.0,
+    "p_death_confident": 0.6,
+    "p_death_cautious": 0.12
+  },
+  "config": {
+    "conditions": [
+      "clean",
+      "noisy"
+    ]
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "platform": "Linux-6.18.44-fc-v310-x86_64-with-glibc2.39"
+  },
+  "command": "analyze_recovery.py",
+  "extra": {
+    "clean": {
+      "mean_sims": 386.6,
+      "mean_runtime_s": 76.94069950580597,
+      "final_eps": 0.09974422895812121,
+      "best_particle_distance_median": 0.015411536474711574,
+      "best_particle_distance_max": 0.06868393511250652,
+      "first_epsilon": 0.2801875530105717,
+      "n_agents": 10
+    },
+    "noisy": {
+      "mean_sims": 425.4,
+      "mean_runtime_s": 82.05613737106323,
+      "final_eps": 0.10872097414915154,
+      "best_particle_distance_median": 0.03878232841392077,
+      "best_particle_distance_max": 0.059945975592566925,
+      "first_epsilon": 0.25631076500573025,
+      "n_agents": 5
+    }
+  }
+}

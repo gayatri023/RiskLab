@@ -1,0 +1,50 @@
+{
+  "experiment": "hazard_sensitivity",
+  "risklab_version": "0.1.0",
+  "seed": null,
+  "task_params": {
+    "max_duration": 4,
+    "min_duration": 2,
+    "omega_confident": 0.05,
+    "k_cautious": 0.78,
+    "travel_cost": 0.9,
+    "death_cost": 20.0,
+    "p_death_confident": 0.6,
+    "p_death_cautious": 0.12
+  },
+  "config": {
+    "mu2": [
+      0.1,
+      0.15,
+      0.2,
+      0.25,
+      0.3,
+      0.4
+    ],
+    "flex": [
+      0.2,
+      0.4,
+      0.6,
+      0.8
+    ],
+    "base_theta": [
+      1.0,
+      125.0,
+      0.22,
+      0.2,
+      0.1,
+      0.05,
+      0.47368421052631576,
+      0.49122807017543857,
+      0.4829804923590775
+    ],
+    "n_turns": 200
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "platform": "Linux-6.18.44-fc-v310-x86_64-with-glibc2.39"
+  },
+  "command": "run_sensitivity.py"
+}

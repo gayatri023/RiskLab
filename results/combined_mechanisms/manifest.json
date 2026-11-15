@@ -1,0 +1,47 @@
+{
+  "experiment": "combined_mechanisms",
+  "risklab_version": "0.1.0",
+  "seed": null,
+  "task_params": {
+    "max_duration": 4,
+    "min_duration": 2,
+    "omega_confident": 0.05,
+    "k_cautious": 0.78,
+    "travel_cost": 0.9,
+    "death_cost": 20.0,
+    "p_death_confident": 0.6,
+    "p_death_cautious": 0.12
+  },
+  "config": {
+    "alphas": [
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "scales": [
+      0.4,
+      0.6,
+      0.8,
+      1.0,
+      1.25,
+      1.5,
+      1.8,
+      2.2
+    ],
+    "reference": {
+      "alpha": 0.8,
+      "scale": 1.25
+    }
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "platform": "Linux-6.18.44-fc-v310-x86_64-with-glibc2.39"
+  },
+  "command": "run_sensitivity.py"
+}

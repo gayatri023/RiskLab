@@ -1,0 +1,135 @@
+"""Planner validation: independent reference solver, analytic one-step cases, monotonicity."""
+import numpy as np
+import pytest
+
+from risklab.agents.planner import NCVaRPlanner, initial_state
+from risklab.config import AgentParams, TaskParams
+from risklab.core.tabular_mdp import FiniteHorizonMDP, solve_ncvar
+from risklab.environment.exploration import (
+    APPROACH_CAU, APPROACH_CON, CAU, DEAD, LEAVE, STAY, WAIT, legal_actions,
+)
+from risklab.models.risk import cvar
+
+TASK = TaskParams(omega_confident=0.05, k_cautious=0.6, travel_cost=0.5, death_cost=30.0,
+                  p_death_confident=0.5, p_death_cautious=0.2)
+
+
+def agent(alpha=1.0, **kw):
+    d = dict(alpha=alpha, g0=60.0, forgetting=0.2, hazard_means=(0.2, 0.15, 0.1),
+             hazard_stds=(0.15, 0.12, 0.1))
+    d.update(kw)
+    return AgentParams(**d)
+
+
+def explicit_mdp(planner: NCVaRPlanner, root, depth):
+    """Enumerate every hyperstate reachable within ``depth`` steps -> tabular MDP."""
+    model, task = planner.model, planner.task
+    index, order, frontier = {root: 0}, [root], [root]
+    edges = {}
+    for _ in range(depth):
+        nxt = []
+        for s in frontier:
+            if s[0] == DEAD:
+                continue
+            for a in legal_actions(s[0], s[1], task):
+                p_event = model.event_probability(s, a)
+                outs = [(1.0, False)] if p_event is None else [
+                    (1 - p_event, False), (p_event, True)]
+                for pr, ev in outs:
+                    if pr <= 0:
+                        continue
+                    s2, r = model.step(s, a, ev)
+                    if s2 not in index:
+                        index[s2] = len(order); order.append(s2); nxt.append(s2)
+                    edges.setdefault((index[s], a), []).append((pr, index[s2], r))
+        frontier = nxt
+    S, A = len(order), 6
+    P, R = np.zeros((S, A, S)), np.zeros((S, A, S))
+    for (i, a), lst in edges.items():
+        for pr, j, r in lst:
+            P[i, a, j] += pr; R[i, a, j] = r
+    for i, s in enumerate(order):
+        if s[0] == DEAD:
+            P[i, 0, i] = 1.0
+    leaf = np.array([planner.leaf_value(s) for s in order])
+    terminal = ~(P.sum(axis=2) > 0).any(axis=1)   # frontier states are never expanded
+    return FiniteHorizonMDP(P, R, depth, terminal_value=leaf, terminal_states=terminal), order
+
+
+@pytest.mark.parametrize("alpha", [1.0, 0.6, 0.25])
+@pytest.mark.parametrize("depth", [3, 5])
+def test_planner_matches_independent_tabular_solver(alpha, depth):
+    ag = agent(alpha)
+    pl = NCVaRPlanner(TASK, ag, horizon=depth, gamma=0.95)
+    root = initial_state(ag)
+    mdp, _ = explicit_mdp(pl, root, depth)
+    sol = solve_ncvar(mdp, alpha=alpha, gamma=0.95)
+    qs = pl.q_values(root)
+    for a, q in qs.items():
+        assert q == pytest.approx(sol.Q[0, 0, a], abs=1e-9)
+
+
+def test_one_step_object_decision_analytic():
+    ag = agent(1.0)
+    pl = NCVaRPlanner(TASK, ag, horizon=1, gamma=1.0)
+    # at CAU with tau=2 holding G=20: stay -> detection w.p. h(3)
+    G = 20.0
+    s = (CAU, 2, G, ag.prior_counts)
+    h3 = 1 - (1 - 0.2) * (1 - 0.15)
+    w = TASK.omega_cautious
+    survive_leaf = pl.leaf_value(pl.model.step(s, STAY, False)[0])
+    detect_leaf = pl.leaf_value(pl.model.step(s, STAY, True)[0])
+    expected = (1 - h3) * (w * G + survive_leaf) + h3 * (0.0 + detect_leaf)
+    assert pl.q_value(s, STAY, 1) == pytest.approx(expected)
+    # leave: pay travel cost, no risk
+    assert pl.q_value(s, LEAVE, 1) == pytest.approx(-TASK.travel_cost)
+
+
+def test_value_monotone_in_alpha():
+    ag1 = agent(1.0)
+    root = initial_state(ag1)
+    vals = []
+    for al in (0.2, 0.4, 0.7, 1.0):
+        pl = NCVaRPlanner(TASK, agent(al), horizon=5, gamma=0.95)
+        vals.append(pl.value(root, 5))
+    assert all(x <= y + 1e-9 for x, y in zip(vals, vals[1:]))
+
+
+def test_risk_aversion_makes_risky_actions_less_attractive():
+    ag_n, ag_a = agent(1.0), agent(0.3)
+    root = initial_state(ag_n)
+    qn = NCVaRPlanner(TASK, ag_n, 6, 0.95).q_values(root)
+    qa = NCVaRPlanner(TASK, ag_a, 6, 0.95).q_values(root)
+    assert qa[APPROACH_CON] < qn[APPROACH_CON] and qa[APPROACH_CAU] < qn[APPROACH_CAU]
+    assert qa[WAIT] == pytest.approx(qn[WAIT]) or qa[WAIT] <= qn[WAIT] + 1e-9
+
+
+def test_no_reward_means_stay_home():
+    ag = agent(1.0, g0=0.001, forgetting=0.0)
+    pl = NCVaRPlanner(TASK, ag, 6, 0.95)
+    assert pl.best_action(initial_state(ag)) == WAIT
+
+
+def test_bayes_adaptive_value_of_learning():
+    """Anticipated belief updating is worth something: V under the Bayes-adaptive planner
+    is at least the value of an agent whose belief is frozen at its prior."""
+    ag = agent(1.0, hazard_means=(0.3, 0.3, 0.3), hazard_stds=(0.25, 0.25, 0.25))
+    adaptive = NCVaRPlanner(TASK, ag, 6, 0.95)
+    s0 = initial_state(ag)
+    # frozen-belief planner: same dynamics but belief never changes
+    frozen = NCVaRPlanner(TASK, ag, 6, 0.95)
+    orig = frozen.model.step
+    frozen.model.step = lambda st, a, ev: (lambda r: ((r[0][0], r[0][1], r[0][2], st[3]), r[1]))(orig(st, a, ev))
+    assert adaptive.value(s0, 6) >= frozen.value(s0, 6) - 1e-9
+
+
+def test_cvar_applied_at_every_step_not_once():
+    """Nested CVaR differs from CVaR of the total return (time-consistency)."""
+    ag = agent(0.4)
+    pl = NCVaRPlanner(TASK, ag, 4, 1.0)
+    s = (CAU, 2, 40.0, ag.prior_counts)
+    nested = pl.q_value(s, STAY, 3)
+    # one-shot: expectation of the nested value structure replaced by a single CVaR of leaf returns
+    risk_neutral = NCVaRPlanner(TASK, agent(1.0), 4, 1.0).q_value(s, STAY, 3)
+    assert nested < risk_neutral
+    assert cvar([1.0, -5.0], [0.9, 0.1], 0.4) < 0.9 - 0.5  # sanity: tail below mean

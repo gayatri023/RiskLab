@@ -1,0 +1,65 @@
+{
+  "experiment": "parameter_recovery_noisy",
+  "risklab_version": "0.1.0",
+  "seed": 2026,
+  "task_params": {
+    "max_duration": 4,
+    "min_duration": 2,
+    "omega_confident": 0.05,
+    "k_cautious": 0.78,
+    "travel_cost": 0.9,
+    "death_cost": 20.0,
+    "p_death_confident": 0.6,
+    "p_death_cautious": 0.12
+  },
+  "config": {
+    "k": 5,
+    "noise": 0.05,
+    "tag": "noisy",
+    "particles": 40,
+    "pops": 4,
+    "cap": 250,
+    "seed": 2026,
+    "param_names": [
+      "alpha",
+      "g0",
+      "forgetting",
+      "mu_2",
+      "mu_3",
+      "mu_4",
+      "flex_2",
+      "flex_3",
+      "flex_4"
+    ],
+    "lower": [
+      0.1,
+      20.0,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.1,
+      0.1,
+      0.1
+    ],
+    "upper": [
+      1.0,
+      200.0,
+      0.8,
+      0.6,
+      0.6,
+      0.6,
+      0.95,
+      0.95,
+      0.95
+    ],
+    "distance": "mean abs diff of 7 normalised stats"
+  },
+  "software": {
+    "python": "3.12.3",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "platform": "Linux-6.18.44-fc-v310-x86_64-with-glibc2.39"
+  },
+  "command": "run_recovery.py --k 5 --noise 0.05 --tag noisy --particles 40 --pops 4 --cap 250"
+}
