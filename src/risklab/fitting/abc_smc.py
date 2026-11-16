@@ -32,10 +32,13 @@ The sampler is model-agnostic: it needs ``simulate(theta, rng) -> statistics`` a
 """
 
 from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
+
 import numpy as np
 from scipy.special import expit, log_expit, logsumexp
+
 from risklab._validation import check_finite, check_int
 
 _LOG_2PI = float(np.log(2.0 * np.pi))
