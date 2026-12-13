@@ -97,6 +97,10 @@ def simulate(
         a = agent.act()
         obs = env.step(a)
         rewards[t] = agent.observe(a, obs.event)
+        # The planner represents death as the terminal utility V(DEAD)=-death_cost.
+        # In a realised trajectory, record that same cost on the transition that dies.
+        if obs.died:
+            rewards[t] -= task.death_cost
         actions[t] = a
         detections += int(obs.detected)
         if obs.died:

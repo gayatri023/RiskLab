@@ -66,13 +66,46 @@ def test_standalone_pool_and_planner_share_one_set_of_parameters():
 
     task, ag = TaskParams(), AgentParams()
     pool = ExplorationPool.from_params(task, ag)
-    assert pool.omega_cautious == pytest.approx(task.omega_cautious)
-    assert pool.omega_confident == task.omega_confident
+    omega_cautious, omega_confident = task.depletion_rates(ag.g0)
+    assert pool.omega_cautious == pytest.approx(omega_cautious)
+    assert pool.omega_confident == pytest.approx(omega_confident)
     model, state = HyperstateModel(task, ag), initial_state(ag)
     got = [state[2]]
     for action in (APPROACH_CAU, STAY, LEAVE, FORCED, WAIT, WAIT):
         state, _ = model.step(state, action, False)
         got.append(state[2])
-    expected = pool.trace(["cautious", "cautious", "rest", "rest", "rest", "rest"])
+    expected = pool.trace(["rest", "cautious", "cautious", "rest", "rest", "rest"])
     assert got == pytest.approx(expected, abs=1e-8)
     assert all(0.0 <= g <= ag.g0 for g in got)
+
+
+def test_paper_depletion_rates_scale_with_individual_g0():
+    from risklab.config import TaskParams
+
+    task = TaskParams()
+    low, high = 50.0, 100.0
+    low_cau, low_con = task.depletion_rates(low)
+    high_cau, high_con = task.depletion_rates(high)
+    assert low_con == pytest.approx(1.1 / low)
+    assert low_cau == pytest.approx(0.89 * low_con)
+    assert high_con == pytest.approx(1.1 / high)
+    assert low_con == pytest.approx(2.0 * high_con)
+
+
+def test_object_reward_and_depletion_happen_on_detection_branch_too():
+    from risklab.agents.planner import HyperstateModel
+    from risklab.config import AgentParams, TaskParams
+    from risklab.environment.exploration import CAU, STAY
+
+    task = TaskParams()
+    ag = AgentParams(g0=100.0)
+    model = HyperstateModel(task, ag)
+    state = (CAU, 2, 50.0, ag.prior_counts)
+    survived, reward_survived = model.step(state, STAY, False)
+    detected, reward_detected = model.step(state, STAY, True)
+    expected_reward = task.depletion_rates(ag.g0)[0] * 50.0
+    expected_pool = min(ag.g0, (1.0 - task.depletion_rates(ag.g0)[0]) * 50.0 + ag.forgetting)
+    assert reward_survived == pytest.approx(expected_reward)
+    assert reward_detected == pytest.approx(expected_reward)
+    assert survived[2] == pytest.approx(expected_pool)
+    assert detected[2] == pytest.approx(expected_pool)

@@ -1,55 +1,47 @@
-"""Bayes-adaptive nCVaR planner (Shen & Dayan 2025, Sec. 2.2.5 and 4.1-4.2).
+"""Bayes-adaptive nested-CVaR planner for the RiskLab exploration task.
 
 Hyperstate
 ----------
-``(loc, tau, G, beliefs)`` where ``(loc, tau)`` is the physical state, ``G`` the
-exploration pool and ``beliefs`` the flat Beta pseudocount tuple of the hazard model.
-This is the BAMDP *hyperstate*: the MDP state augmented with the belief over the
-unknown transition dynamics.
+``(loc, tau, G, beliefs)`` contains the physical location and bout duration, the
+exploration pool, and the flat Beta pseudocount tuple for the noisy-or hazard belief.
+The latter makes this a Bayes-adaptive MDP: transition observations update the state
+used by subsequent planning.
 
-Bellman equation (paper Eq. 4, adapted to transition-dependent rewards)
------------------------------------------------------------------------
-::
+Bellman backup
+--------------
+For deterministic immediate state/action reward ``r(h, a)`` and posterior-predictive
+successor distribution ``p_bar`` the planner uses
 
-    Q(h, a) = CVaR_alpha  over  s' ~ p_bar(.|h, a)  of  [ r(h, a, s') + gamma * V(h') ]
-    V(h)    = max_a Q(h, a)
+``Q(h,a) = r(h,a) + gamma * CVaR_alpha({V(h')}, p_bar)``
 
-* ``p_bar`` is the *expected* transition probability under the belief (posterior
-  predictive); e.g. detection on reaching duration ``tau`` has probability
-  ``h(tau) = 1 - prod_{j<=tau}(1 - mu_j)`` (see :mod:`risklab.models.hazard`).
-* ``h'`` contains the belief updated by the transition ``(h, a, s')`` (so the agent
-  anticipates that surviving will make it more optimistic -- the "Bayes-adaptive"
-  part).
-* CVaR is applied at **every** step (nested), i.e. ``alpha`` is a static trait.
-* Following the paper, the agent plans by *receding-horizon tree search*: it expands
-  the tree to ``horizon`` steps, takes the first action, then re-plans.  Leaf value is
-  zero.
+``V(h) = max_a Q(h,a)``.
 
-Deviations from the paper
--------------------------
-* The paper uses depth 5 under its own turn-counting; here ``horizon = 6`` covers the
-  longest bout (approach + 3 more turns + leave + retreat) under the turn-counting
-  defined in :mod:`risklab.environment.exploration`.
-* **Leaf completion.**  The paper does not state its leaf value.  A plain zero leaf
-  creates a horizon artifact: plans truncated mid-bout look better than completed ones
-  because they never pay the unavoidable cost of leaving.  Leaves therefore carry the
-  value of finishing the current bout in the quickest legal way (see
-  :meth:`NCVaRPlanner.leaf_value`); the value at the nest is zero (no further bouts).
-* **Discounting.**  The paper does not report a discount factor.  Without time preference a
-  receding-horizon planner *procrastinates*: waiting at the nest always buys a slightly
-  fuller pool, so it would approach only when the pool is at its cap.  A discount
-  ``gamma < 1`` (default 0.95 in :func:`risklab.simulation.runner.simulate`) restores
-  the economic trade-off between acting now and waiting for regeneration.
-* A detection that the agent *imagines* also updates its belief (assumed-density
-  projection, see :func:`risklab.models.hazard.update_counts`).  The paper does not
-  need this because only negative evidence is ever experienced.
+CVaR is applied recursively at every decision step. The deterministic current-step
+reward is outside the risk-sensitive successor backup. This is the structure used in
+the paper's Bellman equation; RiskLab's travel costs and terminal death utility are
+explicit task conventions rather than claims that all task constants reproduce the
+published experiment.
+
+Scope and implementation choices
+--------------------------------
+* The pool equations and deterministic-reward placement were corrected against the
+  publication. See ``docs/STATE_REWARD_TABLE.md`` for the state/action contract.
+* The planner currently defaults to horizon six, ``gamma=0.95`` and a quick-bout
+  completion leaf policy. These are configurable RiskLab choices; a direct audit of
+  the authors' reference implementation is still needed before claiming full planner
+  replication.
+* The motivating mouse experiment has no actual external reward. The optional
+  Beta-Bernoulli reward-count component is therefore not activated in this task.
+* Positive-hazard assumed-density updates, calibrated task costs, and the simplified
+  behavioural fitting pipeline remain documented extensions/deviations.
 """
-
 from __future__ import annotations
 
 from risklab._validation import check_discount, check_int
 from risklab.config import AgentParams, TaskParams
 from risklab.environment.exploration import (
+    APPROACH_CAU,
+    APPROACH_CON,
     CAU,
     CON,
     DEAD,
@@ -57,8 +49,8 @@ from risklab.environment.exploration import (
     DET_CON,
     LEAVE,
     NEST,
+    RETREAT,
     STAY,
-    WAIT,
     legal_actions,
     next_physical,
 )
@@ -85,7 +77,8 @@ class HyperstateModel:
         self.task = task
         self.agent = agent
         self.learn = learn  # False -> hazard belief frozen at the prior (ablation)
-        self._omega = {CAU: task.omega_cautious, CON: task.omega_confident}
+        omega_cautious, omega_confident = task.depletion_rates(agent.g0)
+        self._omega = {CAU: omega_cautious, CON: omega_confident}
         self._p_death = {DET_CAU: task.p_death_cautious, DET_CON: task.p_death_confident}
         self._step_cache: dict[tuple[State, int, bool], tuple[State, float]] = {}
 
@@ -99,9 +92,32 @@ class HyperstateModel:
             return self._p_death[loc]
         return None
 
-    # -- deterministic update given the realised event -----------------------------------------
+    def immediate_reward(self, state: State, action: int) -> float:
+        """Deterministic reward/cost for the current hyperstate and chosen action.
+
+        The intrinsic reward is earned while occupying an object state, before the
+        stochastic transition.  Consequently a detection branch does not erase reward
+        already earned on that turn.  Approach and voluntary departure costs are
+        deterministic action costs.  The death cost is represented by the terminal
+        value of ``DEAD`` so it remains inside the risk-sensitive future-outcome backup.
+        """
+        loc, _tau, G, _beliefs = state
+        reward = 0.0
+        if loc in (CAU, CON):
+            reward += self._omega[loc] * G
+            if action == LEAVE:
+                reward -= self.task.travel_cost
+        elif loc == NEST and action in (APPROACH_CAU, APPROACH_CON):
+            reward -= self.task.travel_cost
+        return float(reward)
+
     def step(self, state: State, action: int, event: bool) -> tuple[State, float]:
-        """Next hyperstate and reward given the realised chance ``event`` (memoised)."""
+        """Return the next hyperstate and deterministic current-step reward.
+
+        ``event`` means detected on an object ``STAY`` transition or died from an
+        imagined detection state. The immediate reward is the same across chance
+        outcomes for a fixed ``(state, action)``.
+        """
         key = (state, action, event)
         hit = self._step_cache.get(key)
         if hit is None:
@@ -110,34 +126,28 @@ class HyperstateModel:
 
     def _step(self, state: State, action: int, event: bool) -> tuple[State, float]:
         loc, tau, G, beliefs = state
-        task, ag = self.task, self.agent
+        ag = self.agent
         g0, f = ag.g0, ag.forgetting
+        reward = self.immediate_reward(state, action)
         nloc, ntau = next_physical(loc, tau, action, event)
-        reward = 0.0
         nbel = beliefs
+
         if loc == NEST:
-            if action == WAIT:
-                nG = rest(G, g0, f)
-            else:
-                r, nG = harvest(G, self._omega[nloc], g0, f)
-                reward = r - task.travel_cost
+            # Equation 18 says the pool regenerates in every state. Approaching does
+            # not harvest the pool; the intrinsic reward is earned in the object state.
+            nG = rest(G, g0, f)
         elif loc in (CAU, CON):
-            if action == LEAVE:
-                nG = rest(G, g0, f)
-                reward = -task.travel_cost
-            elif event:  # detected on reaching duration tau + 1
-                nG = rest(G, g0, f)
-                nbel = update_counts(beliefs, ntau, True)
-            else:  # survived
-                r, nG = harvest(G, self._omega[loc], g0, f)
-                reward = r
-                nbel = update_counts(beliefs, ntau, False)
-        elif loc in (DET_CAU, DET_CON):
+            # One turn is spent in the current object state for either STAY or LEAVE.
+            # Harvest/depletion therefore occurs on both actions and on either hazard
+            # outcome. The current-state reward is paid before this transition.
+            _, nG = harvest(G, self._omega[loc], g0, f)
+            if action == STAY:
+                nbel = update_counts(beliefs, ntau, bool(event))
+        elif loc in (DET_CAU, DET_CON, RETREAT):
             nG = rest(G, g0, f)
-            if event:
-                reward = -task.death_cost
-        else:  # RETREAT
-            nG = rest(G, g0, f)
+        else:  # DEAD is terminal and should not be stepped.
+            raise ValueError("cannot step a terminal DEAD state")
+
         if not self.learn:
             nbel = beliefs
         return (nloc, ntau, round(nG, _G_DECIMALS), nbel), reward
@@ -172,34 +182,38 @@ class NCVaRPlanner:
 
     # -- core recursion ----------------------------------------------------------------------
     def q_value(self, state: State, action: int, depth: int) -> float:
-        """nCVaR action value of ``action`` at ``state`` with ``depth`` steps left."""
+        """Nested-CVaR action value with deterministic reward outside the risk backup."""
         p_event = self.model.event_probability(state, action)
+        reward = self.model.immediate_reward(state, action)
         gamma = self.gamma
         if p_event is None:
-            s2, r = self.model.step(state, action, False)
-            return r + gamma * self.value(s2, depth - 1)
-        vals: list[float] = []
+            s2, _ = self.model.step(state, action, False)
+            return reward + gamma * self.value(s2, depth - 1)
+
+        values: list[float] = []
         probs: list[float] = []
         if p_event < 1.0:
-            s2, r = self.model.step(state, action, False)
-            vals.append(r + gamma * self.value(s2, depth - 1))
+            s2, _ = self.model.step(state, action, False)
+            values.append(self.value(s2, depth - 1))
             probs.append(1.0 - p_event)
         if p_event > 0.0:
-            s2, r = self.model.step(state, action, True)
-            vals.append(r + gamma * self.value(s2, depth - 1))
+            s2, _ = self.model.step(state, action, True)
+            values.append(self.value(s2, depth - 1))
             probs.append(p_event)
-        return cvar(vals, probs, self.alpha, check=False)
+        return reward + gamma * cvar(values, probs, self.alpha, check=False)
 
     def leaf_value(self, state: State) -> float:
-        """Value of *completing the current bout in the quickest way* (no further bouts).
+        """Value of completing the current bout with the documented quick-completion policy.
 
-        Follows the fixed completion policy "stay while forced (``tau < min_duration``),
-        otherwise leave" and evaluates it with the same nCVaR backup, so truncated plans
-        pay the forced hazard / travel cost of finishing a bout that they started.
+        This is a RiskLab finite-horizon boundary approximation, not a value function
+        specified by the paper. State/action reward remains deterministic and outside
+        the nested-CVaR backup.
         """
         loc = state[0]
-        if loc in (NEST, DEAD):
+        if loc == NEST:
             return 0.0
+        if loc == DEAD:
+            return -self.task.death_cost
         key = (state, -1)
         cached = self._cache.get(key)
         if cached is not None:
@@ -207,22 +221,23 @@ class NCVaRPlanner:
         actions = legal_actions(loc, state[1], self.task)
         action = actions[0] if len(actions) == 1 else (STAY if state[1] < self.task.min_duration else LEAVE)
         p_event = self.model.event_probability(state, action)
+        reward = self.model.immediate_reward(state, action)
         gamma = self.gamma
         if p_event is None:
-            s2, r = self.model.step(state, action, False)
-            val = r + gamma * self.leaf_value(s2)
+            s2, _ = self.model.step(state, action, False)
+            val = reward + gamma * self.leaf_value(s2)
         else:
-            vals: list[float] = []
+            values: list[float] = []
             probs: list[float] = []
             if p_event < 1.0:
-                s2, r = self.model.step(state, action, False)
-                vals.append(r + gamma * self.leaf_value(s2))
+                s2, _ = self.model.step(state, action, False)
+                values.append(self.leaf_value(s2))
                 probs.append(1.0 - p_event)
             if p_event > 0.0:
-                s2, r = self.model.step(state, action, True)
-                vals.append(r + gamma * self.leaf_value(s2))
+                s2, _ = self.model.step(state, action, True)
+                values.append(self.leaf_value(s2))
                 probs.append(p_event)
-            val = cvar(vals, probs, self.alpha, check=False)
+            val = reward + gamma * cvar(values, probs, self.alpha, check=False)
         self._cache[key] = val
         return val
 
@@ -230,7 +245,7 @@ class NCVaRPlanner:
         """Optimal nCVaR value ``V(state)`` with ``depth`` steps of lookahead."""
         loc = state[0]
         if loc == DEAD:
-            return 0.0
+            return -self.task.death_cost
         if depth <= 0:
             return self.leaf_value(state)
         key = (state, depth)

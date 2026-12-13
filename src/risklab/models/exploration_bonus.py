@@ -9,21 +9,23 @@ Mechanism described in the paper
 * The pool *regenerates linearly* back towards ``G0`` at the forgetting rate ``f``,
   in **every** state (not only at the nest), up to the cap ``G0``.
 
-Concrete update rules implemented here
---------------------------------------
-The equations (paper Eq. 14-19) are rendered as images in the HTML version, so the
-formulas below are a *reconstruction from the prose* and are flagged as such in
-``RESEARCH_NOTES.md``::
+Paper equations implemented here (Shen & Dayan, 2025, Eqs. 14-18)
+-------------------------------------------------------------------
+At an object state with depletion rate ``omega``::
 
-    at the object (rate omega):   reward = omega * G
-                                  G'     = min(G0, (1 - omega) * G + f)
-    elsewhere:                    reward = 0
-                                  G'     = min(G0, G + f)
+    imagined_intrinsic_reward = omega * G
+    G_next = min(G0, (1 - omega) * G + forgetting)
 
-Hence ``reward = G - (1 - omega) G``: reward extracted equals the amount depleted
-(conservation, tested), and ``G`` decays like ``(1 - omega)^n`` while at the object
-without forgetting (paper: "exponential decrease").  With forgetting, repeated
-harvesting at rate ``omega`` has the fixed point ``G* = f / omega``.
+In every state, including the nest, retreat and imagined detection states, the pool
+regenerates by ``forgetting`` and is capped at ``G0``.  Away from an object state the
+pool update is therefore ``min(G0, G + forgetting)``.  The rates are
+``omega_confident = R / G0`` and ``omega_cautious = K * omega_confident`` with
+``R=1.1`` and ``K=0.89`` in the paper.  ``TaskParams.depletion_rates`` resolves these
+rates for each agent because ``G0`` is an individual parameter.
+
+Reward extraction equals depletion before regeneration; consequently the pool update
+is *not* simply ``G - reward`` when forgetting is nonzero.  With forgetting, the
+fixed point under uninterrupted harvesting is ``min(G0, forgetting / omega)``.
 """
 
 from __future__ import annotations
@@ -91,9 +93,14 @@ class ExplorationPool:
 
     @classmethod
     def from_params(cls, task, agent) -> ExplorationPool:
-        """Build the pool from the planner's own ``TaskParams`` / ``AgentParams`` (one source of truth)."""
-        return cls(g0=agent.g0, forgetting=agent.forgetting, omega_confident=task.omega_confident,
-                   k_cautious=task.k_cautious)
+        """Build the pool using the agent-specific ``G0``-dependent paper rates."""
+        _, omega_confident = task.depletion_rates(agent.g0)
+        return cls(
+            g0=agent.g0,
+            forgetting=agent.forgetting,
+            omega_confident=omega_confident,
+            k_cautious=task.k_cautious,
+        )
 
     @property
     def omega_cautious(self) -> float:
