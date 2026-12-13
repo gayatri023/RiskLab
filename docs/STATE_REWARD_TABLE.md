@@ -1,30 +1,77 @@
-# State / reward / update table (RiskLab v0.1 as implemented)
+# State, reward and update specification (paper-equation correction batch)
 
-Transcribed from `HyperstateModel._step` (`src/risklab/agents/planner.py`). `G` = exploration pool,
-`omega_x` = depletion rate of approach type `x`, `h(tau)` = predicted per-step detection probability,
-`rest(G) = min(G0, G + f)`, `harvest = min(G0, (1 - omega) G + f)`.
+This table describes the current RiskLab implementation after the core correction batch.
+The motivating model is Shen & Dayan (2025), eLife 100366, Methods, Eqs. 4 and 14–19.
 
-| Current state | Action | Outcome (probability) | Next state | Reward | Pool update | Belief update | Basis |
-|---|---|---|---|---|---|---|---|
-| Nest | wait | - | Nest | 0 | `rest` | none | choice |
-| Nest | approach x | - | x, tau = 1 | `omega_x G - travel_cost` | `harvest` | none (`theta_1 = 0`) | pool equations **unverified**; travel cost is a choice |
-| x, tau | stay | survive (`1 - h(tau+1)`) | x, tau + 1 | `omega_x G` | `harvest` | `b_j += 1`, `j = 2..tau+1` | belief rule verified (paper Eq. 1-2, 7) |
-| x, tau | stay | detected (`h(tau+1)`) | Detect_x | 0 | `rest` | assumed-density update | extension (paper does not need it) |
-| x, tau | leave | - | Retreat | `-travel_cost` | `rest` | none | choice |
-| Retreat | forced | - | Nest | 0 | `rest` | none | choice |
-| Detect_x | forced | escape (`1 - p_x`) | Nest | **0 (no travel cost)** | `rest` | none | choice |
-| Detect_x | forced | die (`p_x`) | Dead | `-death_cost` | `rest` | none | `p_cau < p_con` verified |
-| Dead | - | - | terminal | 0 | - | - | - |
+Notation: `G` is the exploration pool, `G0` its fitted initial value, `f` its forgetting
+rate, and `omega_x` the approach-specific depletion rate. `h(tau)` is the agent's
+posterior-predictive detection probability. The hazard belief is the flat tuple of Beta
+pseudocounts stored in the hyperstate.
 
-Constraints: `tau` must reach `min_duration = 2` before `leave` is legal and is forced to leave at
-`max_duration = 4`. Hazard resets at the nest (each bout starts at `tau = 1`).
+## Pool equations
 
-## Inconsistencies to resolve (tracked in `RESEARCH_NOTES.md`)
+The paper specifies:
 
-1. `TaskParams` says travel cost applies to "every approach and every departure"; the detect-then-escape
-   path charges **no** travel cost. Either charge it or document the omission as a modelling choice.
-2. Pool regeneration also happens while harvesting at the object (`+ f`); the final paper's prose
-   describes replenishment at the nest. Eq. 14-19 are needed to settle this.
-3. Arrival at the object pays `omega_x * G` using the pool *before* that turn's depletion; whether the
-   paper extracts reward in the object state itself (one step later) is part of the Bellman-timing
-   question.
+```text
+omega_confident = R / G0,             R = 1.1
+omega_cautious  = K * omega_confident, K = 0.89
+r_hat_x         = omega_x * G
+G_next          = min((1 - omega_x) * G + f, G0)   when in an object state
+G_next          = min(G + f, G0)                   in every other state
+```
+
+The rates are resolved per agent because `G0` is an individual parameter. An explicitly
+provided `TaskParams.omega_confident` is retained only as a legacy/calibration override;
+normal paper-parameterised use leaves it as `None`.
+
+## State/action table
+
+| Current state | Action | Chance outcome | Next state | Immediate reward/cost | Pool update | Hazard belief update |
+|---|---|---|---|---|---|---|
+| Nest | wait | deterministic | Nest | `0` | regenerate by `f` | none |
+| Nest | approach cautious | deterministic | CAU, `tau=1` | `-travel_cost` | regenerate by `f` | none (`theta_1=0`) |
+| Nest | approach confident | deterministic | CON, `tau=1` | `-travel_cost` | regenerate by `f` | none (`theta_1=0`) |
+| CAU/CON, `tau` | stay | survive, `1-h(tau+1)` | same object, `tau+1` | `omega_x * G` | harvest/update using `omega_x` and `f` | exact negative update: `b_j += 1`, `j=2..tau+1` |
+| CAU/CON, `tau` | stay | detected, `h(tau+1)` | DET_x | `omega_x * G` | harvest/update using `omega_x` and `f` | positive-observation ADF extension |
+| CAU/CON, `tau` | leave | deterministic | Retreat | `omega_x * G - travel_cost` | harvest/update using `omega_x` and `f` | none |
+| Retreat | forced | deterministic | Nest | `0` | regenerate by `f` | none |
+| DET_x | forced | escape, `1-p_x` | Nest | `0` | regenerate by `f` | none |
+| DET_x | forced | die, `p_x` | Dead | `0` now; terminal utility `-death_cost` | regenerate by `f` | none |
+| Dead | terminal | deterministic | Dead | terminal utility `-death_cost` | not relevant | not relevant |
+
+The intrinsic object-state reward is earned while occupying the object state, before the
+chance transition. Thus the reward is common to the survive and detected branches for a
+fixed state/action. Voluntary approach and departure costs are deterministic action costs.
+The death penalty is represented as terminal utility in the planner; the episode runner
+records the same cost on the realised transition into `DEAD`.
+
+## Bellman backup
+
+For the current deterministic immediate reward `r(h,a)` and posterior-predictive transition
+probabilities `p_bar`, the planner uses:
+
+```text
+Q(h,a) = r(h,a) + gamma * CVaR_alpha({ V(h') }, p_bar)
+V(h)   = max_a Q(h,a)
+```
+
+This places deterministic immediate reward outside the nested-CVaR backup, following the
+structure of Eq. 4. Travel costs are action costs and death is represented by the terminal
+utility, which are explicit RiskLab modelling conventions.
+
+## Reward-count extension
+
+The article's Eq. 19 adds `n1 / (n1+n0)` to the intrinsic reward when binary external reward
+observations exist, with initial pseudocounts `n1=n0=1`. The motivating mouse experiment
+has no actual reward, so this term is **not active in the default exploration simulation**.
+`risklab.models.reward_belief.BernoulliRewardBelief` implements the optional conjugate
+Beta-Bernoulli component for other environments; it is intentionally not silently added to
+the mouse-task reward.
+
+## Scope still not replicated
+
+This correction does not yet reproduce the full published data-fitting pipeline. The fixed
+seven-statistic vector, flexibility-parameterised hazard prior, lower ABC-SMC budget,
+calibrated travel/death constants, positive-hazard ADF extension, and configurable
+finite-horizon/discount/leaf settings remain documented deviations or extensions. See
+`RESEARCH_NOTES.md` and `MODEL_SPEC.md`.
