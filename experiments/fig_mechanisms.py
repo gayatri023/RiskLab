@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 from common import DEFAULT_TASK, plt, save_fig
 
+from risklab.config import AgentParams
 from risklab.models.exploration_bonus import ExplorationPool
 from risklab.models.hazard import NoisyOrHazard
 from risklab.models.risk import cvar
@@ -21,7 +22,7 @@ def main():
     axs[0].set_xticks([1, 2, 3, 4]); axs[0].set_xlabel("turns at object, τ"); axs[0].set_ylabel("predicted detection probability h(τ)")
     axs[0].set_title("(a) hazard learning generalises to longer bouts"); axs[0].legend(frameon=False, fontsize=7)
     # (b) pool dynamics
-    p = ExplorationPool(g0=125, forgetting=0.22, omega_confident=DEFAULT_TASK.omega_confident, k_cautious=DEFAULT_TASK.k_cautious)
+    p = ExplorationPool.from_params(DEFAULT_TASK, AgentParams(g0=125, forgetting=0.22))
     sched = (["confident"] * 4 + ["rest"] * 2) * 8 + ["rest"] * 40
     axs[1].plot(p.trace(sched), label="confident bouts then rest")
     axs[1].plot(p.trace((["cautious"] * 4 + ["rest"] * 2) * 8 + ["rest"] * 40), label="cautious bouts then rest")
