@@ -1,0 +1,63 @@
+{
+  "experiment": "phase_coverage",
+  "gamma": 0.95,
+  "lower_bounds": [
+    0.1,
+    20.0,
+    0.02,
+    0.02,
+    0.02,
+    0.02,
+    0.1,
+    0.1,
+    0.1
+  ],
+  "n_samples": 128,
+  "n_turns": 300,
+  "parameter_names": [
+    "alpha",
+    "g0",
+    "forgetting",
+    "mu_2",
+    "mu_3",
+    "mu_4",
+    "flex_2",
+    "flex_3",
+    "flex_4"
+  ],
+  "planning_horizon": 6,
+  "purpose": "exploratory synthetic phenotype coverage; not ABC-SMC inference",
+  "sampling": "scrambled Latin hypercube over current RiskLab DEFAULT_LOWER/DEFAULT_UPPER",
+  "sampling_seed": 20261214,
+  "software": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.7",
+    "risklab": "0.1.0",
+    "scipy": "1.18.1"
+  },
+  "task_params": {
+    "death_cost": 20.0,
+    "k_cautious": 0.89,
+    "max_duration": 4,
+    "min_duration": 2,
+    "omega_confident": null,
+    "p_death_cautious": 0.12,
+    "p_death_confident": 0.6,
+    "pool_reward_R": 1.1,
+    "travel_cost": 0.9
+  },
+  "upper_bounds": [
+    1.0,
+    200.0,
+    0.8,
+    0.6,
+    0.6,
+    0.6,
+    0.95,
+    0.95,
+    0.95
+  ],
+  "world": "deterministic model rollout with true_theta=None; no predator observations"
+}

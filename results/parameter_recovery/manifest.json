@@ -5,8 +5,9 @@
   "task_params": {
     "max_duration": 4,
     "min_duration": 2,
-    "omega_confident": 0.05,
-    "k_cautious": 0.78,
+    "omega_confident": null,
+    "pool_reward_R": 1.1,
+    "k_cautious": 0.89,
     "travel_cost": 0.9,
     "death_cost": 20.0,
     "p_death_confident": 0.6,
@@ -19,38 +20,38 @@
     ]
   },
   "software": {
-    "python": "3.12.3",
-    "numpy": "2.5.4",
+    "python": "3.13.7",
+    "numpy": "2.5.5",
     "scipy": "1.18.1",
-    "platform": "Linux-6.18.44-fc-v338-x86_64-with-glibc2.39"
+    "platform": "Windows-11-10.0.26300-SP0"
   },
-  "command": "analyze_recovery.py",
+  "command": ".\\experiments\\analyze_recovery.py",
   "extra": {
     "clean": {
-      "mean_sims": 529.5,
-      "mean_runtime_s": 88.52747943401337,
-      "final_eps": 0.10384056397065303,
-      "best_particle_distance_median": 0.011101241957478743,
-      "best_particle_distance_max": 0.14285714285714285,
-      "first_epsilon": 0.2801875530105717,
+      "mean_sims": 161.4,
+      "mean_runtime_s": 1.3081559896469117,
+      "final_eps": 0.3875923042901371,
+      "best_particle_distance_median": 0.23470588235294118,
+      "best_particle_distance_max": 0.5207142857142857,
+      "first_epsilon": 0.3875923042901371,
       "n_agents": 10,
       "n_agents_total": 10,
       "n_incomplete": 0,
-      "mean_final_ess": 4.982346482829021,
-      "mean_final_acceptance": 0.3427908784552227
+      "mean_final_ess": 3.892121923966402,
+      "mean_final_acceptance": 0.9951219512195122
     },
     "noisy": {
-      "mean_sims": 483.6,
-      "mean_runtime_s": 86.13927659988403,
-      "final_eps": 0.11421869914996874,
-      "best_particle_distance_median": 0.03415543007206781,
-      "best_particle_distance_max": 0.14983710099763,
-      "first_epsilon": 0.25631076500573025,
+      "mean_sims": 161.4,
+      "mean_runtime_s": 1.707183837890625,
+      "final_eps": 0.4253038575954811,
+      "best_particle_distance_median": 0.09854279286027023,
+      "best_particle_distance_max": 0.5365569500862275,
+      "first_epsilon": 0.4253038575954811,
       "n_agents": 5,
       "n_agents_total": 5,
       "n_incomplete": 0,
-      "mean_final_ess": 3.965011004812004,
-      "mean_final_acceptance": 0.3216961571002859
+      "mean_final_ess": 3.6193921957198185,
+      "mean_final_acceptance": 0.9951219512195122
     }
   }
 }

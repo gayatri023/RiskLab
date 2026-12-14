@@ -1,3 +1,3 @@
 test,spearman_rho,p,n
-G0 vs peak->steady change point,0.8805887022368362,1.6966717437880103e-18,54
-forgetting rate vs steady-state nest dwell,-0.9876894710899039,1.4167235778607789e-43,54
+G0 vs peak->steady change point,0.8599304216712964,1.1722141148747177e-06,20
+forgetting rate vs steady-state nest dwell,-0.962477167259732,2.5427498915708287e-09,16

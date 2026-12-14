@@ -4,7 +4,7 @@ Everything in this folder and in `figures/_invalidated_abc_smc_v0/` was produced
 implementation, which (a) filled populations that missed the particle target with the closest
 *rejected* candidates and (b) weighted a truncated Gaussian proposal as if it were untruncated.
 
-Evidence: `docs/audits/ABC_SMC_AUDIT.md` (1 of 5 noisy-condition agents has 8/40 final particles with
+Evidence: `docs/ABC_SMC_AUDIT.md` (1 of 5 noisy-condition agents has 8/40 final particles with
 distance above the recorded epsilon; intermediate populations were not stored and cannot be audited;
 the old known-posterior unit test passed with 166/400 relabelled particles).
 
