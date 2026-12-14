@@ -71,7 +71,7 @@ and store new outputs under a new results namespace before drawing conclusions.
 
 ## Verified local validation for this delivery workspace
 
-- Fast suite: 417 passed, 1 deselected.
+- Fast suite: 464 passed, 1 deselected in the reconstructed review copy.
 - Slow synthetic recovery test: 1 passed when run separately.
 - Python bytecode compilation: source, tests and experiment scripts compiled successfully.
 - Ruff was not available in this isolated delivery environment; run the repository's Ruff

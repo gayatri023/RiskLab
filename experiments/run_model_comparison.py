@@ -45,7 +45,7 @@ def main():
     out = results_dir("model_comparison")
     targets = draw_targets(a.targets, a.seed)
     obs = np.array([sim_stats(t) for t in targets])
-    variant_seeds = {name: stable_seed(a.seed, name) for name in VARIANTS}  # hash(str) is randomised per process
+    variant_seeds = {name: stable_seed(a.seed, name) for name in VARIANTS}  # Stable across processes via SHA-256.
     banks, runtime = {}, {}
     for name, spec in VARIANTS.items():
         rng = np.random.default_rng(variant_seeds[name])

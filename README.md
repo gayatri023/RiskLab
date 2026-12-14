@@ -45,14 +45,14 @@ python examples/library_tour.py
 
 The core-correction source snapshot was checked in an isolated workspace:
 
-- **417 fast tests passed** (`pytest`; the one slow test is deselected by project configuration).
+- **464 fast tests passed** (`python -m pytest`; the one slow test is deselected by project configuration).
 - **1 slow synthetic recovery test passed** separately (`pytest -m slow`).
 - Source, tests and experiment scripts passed Python bytecode compilation.
 - Ruff should be run in the target development environment before committing this patch.
 
-These are results for this correction-batch workspace. After applying the patch, rerun the
-commands locally and verify the GitHub Actions workflow before treating the current repository
-revision as fully verified.
+These counts were reproduced against the reconstructed review copy in CPython 3.13. The uploaded
+ZIP had directory paths stripped, so they are not a substitute for rerunning the commands in the
+original working tree (and on the supported Python 3.10/3.12 environments) before release.
 
 ## Mathematical contract and scope
 
@@ -95,7 +95,7 @@ and configuration, and write new results into a separate versioned directory bef
 scientific conclusions.
 
 The ABC-SMC population-acceptance defect found in an earlier audit is documented in
-`docs/audits/ABC_SMC_AUDIT.md`; the corrected sampler enforces complete populations and valid
+`docs/ABC_SMC_AUDIT.md`; the corrected sampler enforces complete populations and valid
 weights. Its statistical calibration is still an open research task.
 
 ## Project structure

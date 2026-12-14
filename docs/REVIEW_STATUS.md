@@ -24,7 +24,7 @@ published paper has been reproduced.
 
 | Item | Status | Next action |
 |---|---|---|
-| Fast unit/integration suite | **417 pass in correction workspace** | Rerun after applying patch on Windows |
+| Fast unit/integration suite | **464 pass in reconstructed review copy** | Rerun after applying patch on Windows |
 | Slow synthetic recovery test | **1 pass separately in correction workspace** | Rerun in target environment |
 | Ruff | Previously passed before this patch; not run in isolated patch workspace | Run `ruff check src tests experiments` after applying |
 | Python 3.10 / 3.12 CI | Earlier Python 3.12 I001 issue was fixed and pushed; latest CI after this patch is unknown | Push patch and inspect both jobs |
