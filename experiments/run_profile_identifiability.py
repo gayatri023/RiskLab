@@ -21,7 +21,7 @@ LABELS = ["α", "G₀", "f", "μ₂", "μ₃", "μ₄", "flex₂", "flex₃", "f
 
 
 def main():
-    out = results_dir("parameter_recovery")
+    out = results_dir("parameter_recovery_profile")
     true = np.load(results_dir("parameter_recovery_clean") / "true_theta.npy")
     rng_range = DEFAULT_UPPER - DEFAULT_LOWER
     rows = []
